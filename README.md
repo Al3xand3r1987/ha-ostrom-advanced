@@ -2,6 +2,8 @@
 
 # Ostrom Advanced - Home Assistant Integration
 
+**Ab v0.6.0:** Nach dem Neustart unter Einstellungen → Geräte & Dienste → Ostrom Advanced → Konfigurieren **60 min + 15 min** wählen. Der zusätzliche Sensor „Spotpreise 15 min“ liefert den aktuellen API-Preis und `today_slots`, `tomorrow_slots` und `data` (96 Viertelstunden, bei Zeitumstellung 92 oder 100). Bei fehlenden Viertelstunden bleibt der separate Sensor ohne gültige Werte nicht verfügbar. Die bisherigen Preis-, Kosten- und Verbrauchssensoren bleiben stündlich. Die API-Auflösung sagt nichts über die Vertragsabrechnung aus. Große Preislisten stehen live zur Verfügung, nicht im Recorder.
+
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 

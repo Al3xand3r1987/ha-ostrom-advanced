@@ -10,6 +10,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import OstromApiClient, OstromAuthError
 from .const import (
+    CONF_PRICE_RESOLUTION,
+    RESOLUTION_QUARTER,
     CONF_CLIENT_ID,
     CONF_CLIENT_SECRET,
     CONF_CONSUMPTION_INTERVAL_MINUTES,
@@ -137,14 +139,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "Contract ID not provided. Consumption sensors will not be available."
         )
 
+    # An optional independent feed must never replace the tariff or meter series.
+    quarter_coordinator = None
+    if entry.options.get(CONF_PRICE_RESOLUTION) == RESOLUTION_QUARTER:
+        quarter_coordinator = OstromPriceCoordinator(
+            hass, client, max(15, poll_interval), update_offset_seconds, RESOLUTION_QUARTER
+        )
+        await quarter_coordinator.async_refresh()
+
     # Store data for use by platforms
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {
         "client": client,
         "price_coordinator": price_coordinator,
+        "quarter_coordinator": quarter_coordinator,
         "consumption_coordinator": consumption_coordinator,
         "contract_id": contract_id,
     }
+
+    entry.async_on_unload(entry.add_update_listener(_reload_options))
 
     # Forward setup to sensor platform
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -178,6 +191,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             price_coordinator = data.get("price_coordinator")
             consumption_coordinator = data.get("consumption_coordinator")
 
+            if data.get("quarter_coordinator"):
+                await data["quarter_coordinator"].async_shutdown()
             if price_coordinator:
                 await price_coordinator.async_shutdown()
             if consumption_coordinator:
@@ -192,3 +207,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.data.pop(DOMAIN)
 
     return unload_ok
+
+async def _reload_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Apply price resolution and polling changes to both coordinators."""
+    await hass.config_entries.async_reload(entry.entry_id)

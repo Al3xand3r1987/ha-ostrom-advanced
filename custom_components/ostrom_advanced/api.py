@@ -293,7 +293,7 @@ class OstromApiClient:
                     if response.status == 400:
                         error_text = await response.text()
                         LOGGER.error("Bad request: %s", error_text)
-                        raise OstromApiError(f"Bad request: {error_text}")
+                        raise OstromApiError(f"Bad request: {error_text}", status_code=400)
 
                     if response.status == 404:
                         error_text = await response.text()
@@ -350,7 +350,7 @@ class OstromApiClient:
                 raise OstromApiError(f"Connection error: {err}") from err
 
     async def async_get_spot_prices(
-        self, start: datetime, end: datetime
+        self, start: datetime, end: datetime, resolution: str = RESOLUTION_HOUR
     ) -> list[dict[str, Any]]:
         """Retrieve day-ahead spot price information.
 
@@ -359,7 +359,7 @@ class OstromApiClient:
         Query params:
         - startDate: ISO format UTC (e.g., 2023-11-01T00:00:00.000Z)
         - endDate: ISO format UTC (e.g., 2023-11-02T00:00:00.000Z)
-        - resolution: HOUR
+        - resolution: HOUR or QUARTER_HOUR
         - zip: German zip code (optional, but needed for tax/levy data)
 
         Response data fields (per entry):
@@ -382,7 +382,7 @@ class OstromApiClient:
         params = {
             "startDate": start.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
             "endDate": end.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "resolution": RESOLUTION_HOUR,
+            "resolution": resolution,
             "zip": self._zip_code,
         }
 

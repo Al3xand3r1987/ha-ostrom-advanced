@@ -53,6 +53,8 @@ ENDPOINT_ENERGY_CONSUMPTION: Final = "/contracts/{contract_id}/energy-consumptio
 OAUTH_GRANT_TYPE: Final = "client_credentials"
 
 # Resolution options for API calls
+CONF_PRICE_RESOLUTION: Final = "price_resolution"
+RESOLUTION_QUARTER: Final = "QUARTER_HOUR"
 RESOLUTION_HOUR: Final = "HOUR"
 RESOLUTION_DAY: Final = "DAY"
 RESOLUTION_MONTH: Final = "MONTH"

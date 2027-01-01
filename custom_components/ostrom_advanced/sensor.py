@@ -30,7 +30,7 @@ from .const import (
     LOGGER,
 )
 from .coordinator import OstromConsumptionCoordinator, OstromPriceCoordinator
-from .utils import get_cheapest_3h_block
+from .utils import get_cheapest_3h_block, hourly_prices
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -103,20 +103,18 @@ def _get_cheapest_hour(slots: list[dict[str, Any]]) -> datetime | None:
     """Get start time of cheapest hour from slots (generic for today/tomorrow)."""
     if not slots:
         return None
-    # Filter slots that have a start field
-    slots_with_start = [s for s in slots if "start" in s]
-    if not slots_with_start:
-        return None
-    cheapest = min(slots_with_start, key=lambda s: s.get("total_price", float("inf")))
-    return cheapest.get("start")
+    prices = hourly_prices(slots)
+    stamp = min(prices, key=prices.get, default=None)
+    return next((s['start'] for s in slots if s['start'].timestamp() == stamp), None)
 
 
 def _get_most_expensive_hour(slots: list[dict[str, Any]]) -> datetime | None:
     """Get start time of most expensive hour from slots (generic for today/tomorrow)."""
     if not slots:
         return None
-    most_expensive = max(slots, key=lambda s: s.get("total_price", float("-inf")))
-    return most_expensive.get("start")
+    prices = hourly_prices(slots)
+    stamp = max(prices, key=prices.get, default=None)
+    return next((s['start'] for s in slots if s['start'].timestamp() == stamp), None)
 
 
 # Wrapper functions for today
@@ -364,9 +362,6 @@ def build_timeline_data(
                 # Skip invalid entries
                 continue
 
-    # Sort by start_time
-    timeline.sort(key=lambda x: x.get("start_time", ""))
-
     # Deduplicate: if duplicate timestamps occur, keep the last entry
     # This handles cases where today and tomorrow might overlap
     seen: dict[str, dict[str, Any]] = {}
@@ -377,7 +372,7 @@ def build_timeline_data(
 
     # Convert back to list and sort again to ensure order
     timeline = list(seen.values())
-    timeline.sort(key=lambda x: x.get("start_time", ""))
+    timeline.sort(key=lambda x: datetime.fromisoformat(x['start_time']).timestamp())
 
     return timeline
 
@@ -426,6 +421,7 @@ def _get_raw_price_attributes(data: dict[str, Any]) -> dict[str, Any]:
     attrs = {
         "yesterday_slots": yesterday_slots_serialized,
         "today_slots": today_slots_serialized,
+        "resolution": data.get("resolution"),
         "tomorrow_slots": tomorrow_slots_serialized,
         "last_update": data.get("last_update").isoformat()
         if data.get("last_update")
@@ -687,6 +683,19 @@ async def async_setup_entry(
             )
         )
 
+    if quarter := data.get("quarter_coordinator"):
+        description = OstromSensorEntityDescription(
+            key="spot_prices_15min",
+            translation_key="spot_prices_15min",
+            native_unit_of_measurement="€/kWh",
+            state_class=SensorStateClass.MEASUREMENT,
+            suggested_display_precision=5,
+            value_fn=_get_current_price,
+            extra_state_attributes_fn=_get_raw_price_attributes,
+            icon="mdi:clock-fast",
+        )
+        entities.append(OstromPriceSensor(quarter, description, contract_id))
+
     # Add consumption sensors only if contract_id is provided
     if consumption_coordinator:
         LOGGER.info("Creating %d consumption sensors", len(CONSUMPTION_SENSORS))
@@ -728,6 +737,11 @@ async def async_setup_entry(
 class OstromPriceSensor(CoordinatorEntity[OstromPriceCoordinator], SensorEntity):
     """Representation of an Ostrom price sensor."""
 
+    _unrecorded_attributes = frozenset({
+        'yesterday_slots', 'today_slots', 'tomorrow_slots', 'data', 'apex_data',
+        'yesterday_total_prices', 'today_total_prices', 'tomorrow_total_prices',
+    })
+
     entity_description: OstromSensorEntityDescription
     _attr_attribution = ATTRIBUTION
     _attr_has_entity_name = True
@@ -763,6 +777,11 @@ class OstromPriceSensor(CoordinatorEntity[OstromPriceCoordinator], SensorEntity)
         cached data has crossed a date boundary to avoid showing stale slots.
         """
         if self.coordinator.data is None:
+            return False
+        if self.entity_description.key == "spot_prices_15min" and (
+            self.coordinator.data.get("resolution") != "QUARTER_HOUR"
+            or not self.coordinator.data.get("current_slot")
+        ):
             return False
         last_update = self.coordinator.data.get("last_update")
         if last_update is None:
@@ -921,15 +940,8 @@ class OstromCostSensor(SensorEntity):
         if not consumption_entries or not price_slots:
             return None
 
-        # Build a price lookup by full datetime (date + hour) for accurate matching
-        # This ensures we match the correct price for each consumption entry
-        price_by_datetime: dict[datetime, float] = {}
-        for slot in price_slots:
-            start = slot.get("start")
-            if start:
-                # Use the start datetime as key (normalized to hour precision)
-                hour_start = start.replace(minute=0, second=0, microsecond=0)
-                price_by_datetime[hour_start] = slot.get("total_price", 0)
+        # Meter energy is hourly. Equal distribution is an estimate, not billing.
+        price_by_datetime = hourly_prices(price_slots)
 
         # Calculate cost by matching consumption entries with price slots
         total_cost = 0.0
@@ -937,8 +949,7 @@ class OstromCostSensor(SensorEntity):
             kwh = entry.get("kwh", 0)
             start = entry.get("start")
             if start:
-                # Normalize to hour precision for matching
-                hour_start = start.replace(minute=0, second=0, microsecond=0)
+                hour_start = start.timestamp()
 
                 if hour_start in price_by_datetime:
                     # Exact match found

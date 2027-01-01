@@ -39,6 +39,7 @@
         "title": "Ostrom Advanced Options",
         "description": "Configure polling intervals for the integration.",
         "data": {
+          "price_resolution": "Spot price resolution",
           "poll_interval_minutes": "Price Poll Interval (minutes)",
           "consumption_interval_minutes": "Consumption Poll Interval (minutes)"
         },
@@ -51,6 +52,7 @@
   },
   "entity": {
     "sensor": {
+      "spot_prices_15min": {"name": "Spot Prices 15 min"},
       "spot_prices_raw": {
         "name": "Price Data"
       },
@@ -125,4 +127,3 @@
     }
   }
 }
-

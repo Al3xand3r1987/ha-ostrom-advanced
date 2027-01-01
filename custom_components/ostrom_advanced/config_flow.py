@@ -16,6 +16,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import OstromApiClient, OstromApiError, OstromAuthError
 from .const import (
+    CONF_PRICE_RESOLUTION,
+    RESOLUTION_HOUR,
+    RESOLUTION_QUARTER,
     CONF_CLIENT_ID,
     CONF_CLIENT_SECRET,
     CONF_CONSUMPTION_INTERVAL_MINUTES,
@@ -218,6 +221,10 @@ class OptionsFlowHandler(OptionsFlow):
         # Schema für die konfigurierbaren Optionen
         options_schema = vol.Schema(
             {
+                vol.Required(
+                    CONF_PRICE_RESOLUTION,
+                    default=self.config_entry.options.get(CONF_PRICE_RESOLUTION, RESOLUTION_HOUR),
+                ): vol.In({RESOLUTION_HOUR: "60 min", RESOLUTION_QUARTER: "60 min + 15 min"}),
                 vol.Required(
                     CONF_POLL_INTERVAL_MINUTES,
                     default=self.config_entry.options.get(

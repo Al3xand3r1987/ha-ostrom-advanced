@@ -2,6 +2,8 @@
 
 # Ostrom Advanced - Home Assistant Integration
 
+**Since v0.6.0:** After restarting, choose Settings → Devices & services → Ostrom Advanced → Configure → **60 min + 15 min**. The additional Spot Prices 15 min sensor exposes the current API price, `today_slots`, `tomorrow_slots` and `data` (96 intervals, 92/100 on DST days). Missing quarters are not simulated. Existing prices, costs and consumption stay hourly. API resolution does not establish billing terms. Large price arrays are live-only, not recorded.
+
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -459,4 +461,3 @@ This is an unofficial integration and is not affiliated with Ostrom GmbH. Use at
 
 - [GitHub Issues](https://github.com/Al3xand3r1987/ha-ostrom-advanced/issues)
 - [Home Assistant Community](https://community.home-assistant.io/)
-

@@ -46,10 +46,10 @@ def _is_cheapest_3h_block_active(
         return (False, None, None)
 
     # Calculate end time (start + 3 hours)
-    block_end = block_start + timedelta(hours=3)
+    block_end = dt_util.as_local(dt_util.as_utc(block_start) + timedelta(hours=3))
 
     # Check if current time is within the block
-    is_active = block_start <= now < block_end
+    is_active = block_start.timestamp() <= now.timestamp() < block_end.timestamp()
 
     return (is_active, block_start, block_end)
 
@@ -71,10 +71,10 @@ def _is_cheapest_4h_block_active(
         return (False, None, None)
 
     # Calculate end time (start + 4 hours)
-    block_end = block_start + timedelta(hours=4)
+    block_end = dt_util.as_local(dt_util.as_utc(block_start) + timedelta(hours=4))
 
     # Check if current time is within the block
-    is_active = block_start <= now < block_end
+    is_active = block_start.timestamp() <= now.timestamp() < block_end.timestamp()
 
     return (is_active, block_start, block_end)
 
@@ -144,7 +144,7 @@ def _is_tomorrow_cheapest_3h_block_active(
         return (False, None)
 
     # Calculate end time (start + 3 hours)
-    block_end = block_start + timedelta(hours=3)
+    block_end = dt_util.as_local(dt_util.as_utc(block_start) + timedelta(hours=3))
 
     # Check if we're already in tomorrow (after midnight)
     # Use dt_util.start_of_local_day() for DST-safe midnight calculation
@@ -154,7 +154,7 @@ def _is_tomorrow_cheapest_3h_block_active(
     # Only check if we're in tomorrow AND within the block
     is_active = False
     if now >= tomorrow_start:
-        is_active = block_start <= now < block_end
+        is_active = block_start.timestamp() <= now.timestamp() < block_end.timestamp()
 
     # Always return attributes if block_start is found
     attrs = {

@@ -40,6 +40,7 @@
         "title": "Ostrom Advanced Optionen",
         "description": "Konfiguriere die Abfrageintervalle für die Integration.",
         "data": {
+          "price_resolution": "Spotpreis-Auflösung",
           "poll_interval_minutes": "Preis-Abfrageintervall (Minuten)",
           "consumption_interval_minutes": "Verbrauchs-Abfrageintervall (Minuten)"
         },
@@ -52,6 +53,7 @@
   },
   "entity": {
     "sensor": {
+      "spot_prices_15min": {"name": "Spotpreise 15 min"},
       "spot_prices_raw": {
         "name": "Preisdaten"
       },
@@ -126,4 +128,3 @@
     }
   }
 }
-

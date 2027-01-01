@@ -18,6 +18,7 @@ from .const import (
     DOMAIN,
     LOGGER,
     RESOLUTION_HOUR,
+    RESOLUTION_QUARTER,
 )
 from .utils import calculate_next_update_time
 
@@ -143,6 +144,7 @@ class OstromPriceCoordinator(OstromBaseCoordinator):
         client: OstromApiClient,
         poll_interval_minutes: int = DEFAULT_POLL_INTERVAL_MINUTES,
         update_offset_seconds: int = DEFAULT_UPDATE_OFFSET_SECONDS,
+        resolution: str = RESOLUTION_HOUR,
     ) -> None:
         """Initialize the price coordinator.
 
@@ -159,11 +161,61 @@ class OstromPriceCoordinator(OstromBaseCoordinator):
             update_offset_seconds,
         )
         self._client = client
+        self._resolution = resolution
+        self._cancel_tick = None
 
     @callback
     def _schedule_next_update(self, retry_on_error: bool = False) -> None:
-        """Schedule the next update based on interval and offset."""
+        """Switch cached prices at boundaries independently of API polling."""
+        from homeassistant.helpers.event import async_track_utc_time_change
+
+        if not retry_on_error and self._cancel_tick is None:
+            self._cancel_tick = async_track_utc_time_change(
+                self.hass, self._tick, minute=[0, 15, 30, 45], second=0
+            )
         super()._schedule_next_update("price", retry_on_error=retry_on_error)
+
+    @callback
+    def _tick(self, utc_now: datetime) -> None:
+        if not self.data:
+            return
+        today = dt_util.as_local(utc_now).date()
+        if self.data["last_update"].date() != today:
+            self.hass.async_create_task(self.async_request_refresh())
+            return
+        current = next((s for s in self.data["today_slots"]
+                        if s["start"].timestamp() <= utc_now.timestamp() < s["end"].timestamp()), None)
+        if current is not self.data["current_slot"]:
+            self.data["current_slot"] = current
+            self.async_update_listeners()
+
+    async def async_shutdown(self) -> None:
+        if self._cancel_tick:
+            self._cancel_tick()
+            self._cancel_tick = None
+        await super().async_shutdown()
+
+    async def _prices(self, start, end, today, tomorrow):
+        """Require a complete local day; never expand hourly data into quarters."""
+        for resolution in dict.fromkeys((self._resolution, RESOLUTION_HOUR)):
+            minutes = 15 if resolution == RESOLUTION_QUARTER else 60
+            try:
+                rows = await self._client.async_get_spot_prices(start, end, resolution)
+                times = [datetime.fromisoformat(r['date'].replace('Z', '+00:00')) for r in rows]
+                if any(t.tzinfo is None for t in times):
+                    raise ValueError('Missing UTC offset')
+                stamps = sorted(t.timestamp() for t in times)
+                expected = range(int(today.timestamp()), int(tomorrow.timestamp()), minutes * 60)
+                if ([t for t in stamps if today.timestamp() <= t < tomorrow.timestamp()] == list(expected)
+                        and len(set(stamps)) == len(stamps)
+                        and all(t % (minutes * 60) == 0 for t in stamps)):
+                    return rows, resolution, timedelta(minutes=minutes)
+            except OstromApiError as err:
+                if err.status_code not in (400, 404) or resolution == RESOLUTION_HOUR:
+                    raise
+            if resolution == RESOLUTION_QUARTER:
+                LOGGER.warning('Quarter-hour prices unavailable or incomplete; requesting hourly data')
+        raise OstromApiError('Incomplete price data for today')
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch price data from the API.
@@ -189,7 +241,10 @@ class OstromPriceCoordinator(OstromBaseCoordinator):
 
             LOGGER.debug("Fetching prices from %s to %s (UTC)", start_utc, end_utc)
 
-            raw_data = await self._client.async_get_spot_prices(start_utc, end_utc)
+            raw_data, resolution, duration = await self._prices(
+                start_utc, end_utc, today_start, today_start + timedelta(days=1)
+            )
+            now = dt_util.now()
 
             # Process and organize the data
             yesterday_slots: list[dict[str, Any]] = []
@@ -213,7 +268,7 @@ class OstromPriceCoordinator(OstromBaseCoordinator):
                     LOGGER.warning("Could not parse date %s: %s", slot_start_str, err)
                     continue
 
-                slot_end = slot_start + timedelta(hours=1)
+                slot_end = (slot_start_utc + duration).astimezone(local_tz)
 
                 # Create a clean slot object
                 slot = {
@@ -236,13 +291,11 @@ class OstromPriceCoordinator(OstromBaseCoordinator):
                     tomorrow_slots.append(slot)
 
                 # Check if this is the current slot
-                if slot_start <= now < slot_end:
+                if slot_start.timestamp() <= now.timestamp() < slot_end.timestamp():
                     current_slot = slot
 
-            # Sort slots by start time
-            yesterday_slots.sort(key=lambda x: x["start"])
-            today_slots.sort(key=lambda x: x["start"])
-            tomorrow_slots.sort(key=lambda x: x["start"])
+            for slots in (yesterday_slots, today_slots, tomorrow_slots):
+                slots.sort(key=lambda x: x["start"].timestamp())
 
             LOGGER.debug(
                 "Processed %d slots for yesterday, %d slots for today, %d slots for tomorrow",
@@ -256,6 +309,7 @@ class OstromPriceCoordinator(OstromBaseCoordinator):
                 "today_slots": today_slots,
                 "tomorrow_slots": tomorrow_slots,
                 "current_slot": current_slot,
+                "resolution": resolution,
                 "last_update": now,
             }
 

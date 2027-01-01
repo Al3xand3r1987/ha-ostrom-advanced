@@ -77,21 +77,35 @@ def get_cheapest_3h_block(slots: list[dict[str, Any]]) -> datetime | None:
     Returns:
         Start datetime of cheapest 3-hour block, or None if not enough slots
     """
-    if len(slots) < 3:
-        return None
+    return _cheapest_block(slots, 3)
 
-    # Find the 3-hour block with lowest average price
-    min_avg = float("inf")
-    best_start = None
 
-    for i in range(len(slots) - 2):
-        block = slots[i : i + 3]
-        avg_price = sum(s.get("total_price", 0) for s in block) / 3
-        if avg_price < min_avg:
-            min_avg = avg_price
-            best_start = block[0].get("start")
+def _windows(slots: list[dict[str, Any]], hours: int):
+    """Yield only continuous, equal-duration windows in absolute time."""
+    if not slots:
+        return
+    step = slots[0]['end'].timestamp() - slots[0]['start'].timestamp()
+    if step not in (900, 3600):
+        return
+    size = int(hours * 3600 / step)
+    for i in range(len(slots) - size + 1):
+        block = slots[i:i + size]
+        start = block[0]['start']
+        stamp = start.timestamp()
+        if all(s['start'].timestamp() == stamp + j * step and
+               s['end'].timestamp() == stamp + (j + 1) * step
+               for j, s in enumerate(block)):
+            yield start, sum(s['total_price'] for s in block) / size
 
-    return best_start
+
+def _cheapest_block(slots, hours):
+    return min(_windows(slots, hours), key=lambda x: x[1], default=(None, None))[0]
+
+
+def hourly_prices(slots: list[dict[str, Any]]) -> dict[float, float]:
+    """Mean of each complete clock hour, distinguishing both autumn folds."""
+    return {start.timestamp(): price for start, price in _windows(slots, 1)
+            if start.minute == 0}
 
 
 def get_cheapest_4h_block(slots: list[dict[str, Any]]) -> datetime | None:
@@ -103,18 +117,4 @@ def get_cheapest_4h_block(slots: list[dict[str, Any]]) -> datetime | None:
     Returns:
         Start datetime of cheapest 4-hour block, or None if not enough slots
     """
-    if len(slots) < 4:
-        return None
-
-    # Find the 4-hour block with lowest average price
-    min_avg = float("inf")
-    best_start = None
-
-    for i in range(len(slots) - 3):
-        block = slots[i : i + 4]
-        avg_price = sum(s.get("total_price", 0) for s in block) / 4
-        if avg_price < min_avg:
-            min_avg = avg_price
-            best_start = block[0].get("start")
-
-    return best_start
+    return _cheapest_block(slots, 4)
